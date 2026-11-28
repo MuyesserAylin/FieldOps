@@ -5,6 +5,7 @@ namespace FieldOps.Api.Assignment;
 
 // Bir atama kararını (başlık, adaylar, elenenler) sayfada göstermek için okur.
 // SADECE OKUR: veritabanında hiçbir şeyi değiştirmez. Karar yoksa null döner.
+// Konumlar veritabanında ST_X/ST_Y ile değil, Point olarak çekilip C# tarafında okunur (sütun geography tipinde).
 public sealed class DecisionDetailService
 {
     private readonly AppDbContext _db;
@@ -29,7 +30,8 @@ public sealed class DecisionDetailService
                 d.Job.TrackingCode,
                 FaultTypeName = d.Job.FaultType.Name,
                 JobStatus = d.Job.Status,
-                JobInitialUrgency = d.Job.InitialUrgency
+                JobInitialUrgency = d.Job.InitialUrgency,
+                JobLocation = d.Job.Location
             })
             .SingleOrDefaultAsync(cancellationToken);
 
@@ -45,6 +47,7 @@ public sealed class DecisionDetailService
             {
                 c.TeamId,
                 TeamName = c.Team.Name,
+                TeamLocation = c.Team.Location,
                 c.DistanceKm,
                 c.EliminationReason,
                 c.DistanceScore,
@@ -56,7 +59,6 @@ public sealed class DecisionDetailService
             })
             .ToListAsync(cancellationToken);
 
-        // Adaylar: sıra 1 en üstte. Veritabanı kısıtı adaylarda notların ve sıranın dolu olduğunu garanti eder.
         var candidates = rows
             .Where(r => r.EliminationReason is null)
             .OrderBy(r => r.Rank)
@@ -69,10 +71,11 @@ public sealed class DecisionDetailService
                 r.WorkloadScore!.Value,
                 r.SkillScore!.Value,
                 r.ResponseScore!.Value,
-                r.TotalScore!.Value))
+                r.TotalScore!.Value,
+                r.TeamLocation.Y,
+                r.TeamLocation.X))
             .ToList();
 
-        // Elenenler: eleme kurallarının çalışma sırasına (enum sırası), sonra yakından uzağa, sonra ekip numarasına göre.
         var eliminated = rows
             .Where(r => r.EliminationReason is not null)
             .OrderBy(r => r.EliminationReason!.Value)
@@ -82,7 +85,9 @@ public sealed class DecisionDetailService
                 r.TeamId,
                 r.TeamName,
                 r.DistanceKm,
-                r.EliminationReason!.Value.ToString()))
+                r.EliminationReason!.Value.ToString(),
+                r.TeamLocation.Y,
+                r.TeamLocation.X))
             .ToList();
 
         return new DecisionDetail(
@@ -95,6 +100,8 @@ public sealed class DecisionDetailService
             header.FaultTypeName,
             header.JobStatus.ToString(),
             header.JobInitialUrgency.ToString(),
+            header.JobLocation.Y,
+            header.JobLocation.X,
             candidates,
             eliminated);
     }

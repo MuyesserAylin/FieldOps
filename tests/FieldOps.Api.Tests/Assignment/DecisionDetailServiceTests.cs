@@ -153,4 +153,32 @@ public class DecisionDetailServiceTests : IAsyncLifetime
         Assert.Empty(detail!.Candidates);
         Assert.Empty(detail.Eliminated);
     }
+
+
+    [Fact]
+    public async Task Coordinates_AreCarriedForTheMap()
+    {
+        // İş (32.8597 boylam, 39.9334 enlem); ekipler (30.5206 boylam, 39.7767 enlem) konumunda kuruluyor.
+        var (jobId, _) = await SaveJobAsync();
+        var candidate = await SaveTeamAsync("Candidate");
+        var eliminated = await SaveTeamAsync("Eliminated");
+        var decisionId = await SaveDecisionAsync(jobId, d =>
+        {
+            d.AddCandidate(candidate, 1.0, new ScoreBreakdown(75, 100, 100, 100, 87.5), rank: 1);
+            d.AddEliminated(eliminated, 6.0, EliminationReason.TooFar);
+        });
+
+        var detail = await GetAsync(decisionId);
+
+        Assert.Equal(39.9334, detail!.JobLatitude, 6);
+        Assert.Equal(32.8597, detail.JobLongitude, 6);
+
+        var candidateRow = Assert.Single(detail.Candidates);
+        Assert.Equal(39.7767, candidateRow.Latitude, 6);
+        Assert.Equal(30.5206, candidateRow.Longitude, 6);
+
+        var eliminatedRow = Assert.Single(detail.Eliminated);
+        Assert.Equal(39.7767, eliminatedRow.Latitude, 6);
+        Assert.Equal(30.5206, eliminatedRow.Longitude, 6);
+    }
 }
