@@ -2,6 +2,7 @@
 @using System.Globalization
 @using FieldOps.Api.Assignment
 @using FieldOps.Api.Reports
+@using FieldOps.Api.Teams
 @model RecommendationModel
 @{
     ViewData["Title"] = "Ekip önerisi";
@@ -10,12 +11,18 @@
     var top = detail.Candidates.FirstOrDefault();
     var urgencyDiffers = detail.DecisionUrgency != detail.JobInitialUrgency;
 
+    // İşin karar anına kadar kuyrukta beklediği süre (bekleme yükseltmesini açıklamak için)
+    var waitText = LocationAge.Format(detail.DecidedAt - detail.JobCreatedAt);
+
+    // Not ve puanlar tek ondalıkla, Türkçe virgülle gösterilir.
     string N1(double value) => value.ToString("F1", inv).Replace('.', ',');
 
+    // "Becerisi yok: 18 · Vardiyada değil: 3 · Çok uzak: 2" (elenenler zaten eleme kural sırasına göre geliyor)
     var eliminatedSummary = string.Join(" · ", detail.Eliminated
         .GroupBy(e => e.Reason)
         .Select(g => $"{EliminationReasonLabels.Get(g.Key)}: {g.Count()}"));
 
+    // Tüm adaylarda bu iki not 100 ise puan farkı sadece mesafe ve beceriden gelir; bunu açıkça söyleriz.
     var workloadAndResponseAreFlat = detail.Candidates.Count > 0
         && detail.Candidates.All(c => c.WorkloadScore >= 99.999 && c.ResponseScore >= 99.999);
 }
@@ -193,6 +200,13 @@
             <span class="muted">(işin başlangıç aciliyeti: @StatusLabels.ForUrgency(detail.JobInitialUrgency))</span>
         }
     </p>
+    @if (urgencyDiffers)
+    {
+        <p class="muted">
+            İş kuyrukta @waitText bekledi (karar anında). Bekleyen işin aciliyeti her @Model.EscalationMinutes dakikada bir
+            basamak yükselir, en fazla "Yüksek" olur; mesafe sınırı ve ağırlık seti güncel aciliyete göre seçilir.
+        </p>
+    }
     <p>Ağırlık seti: @WeightSetLabels.Get(detail.WeightSet)</p>
 
     @if (top is not null)

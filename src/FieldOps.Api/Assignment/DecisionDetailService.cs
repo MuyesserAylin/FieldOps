@@ -31,6 +31,7 @@ public sealed class DecisionDetailService
                 FaultTypeName = d.Job.FaultType.Name,
                 JobStatus = d.Job.Status,
                 JobInitialUrgency = d.Job.InitialUrgency,
+                JobCreatedAt = d.Job.CreatedAt,
                 JobLocation = d.Job.Location
             })
             .SingleOrDefaultAsync(cancellationToken);
@@ -100,6 +101,7 @@ public sealed class DecisionDetailService
             header.FaultTypeName,
             header.JobStatus.ToString(),
             header.JobInitialUrgency.ToString(),
+            header.JobCreatedAt,
             header.JobLocation.Y,
             header.JobLocation.X,
             candidates,

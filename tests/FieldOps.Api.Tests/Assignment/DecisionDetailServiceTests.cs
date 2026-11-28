@@ -83,6 +83,7 @@ public class DecisionDetailServiceTests : IAsyncLifetime
         Assert.Equal("Street light failure", detail.FaultType);
         Assert.Equal("Queued", detail.JobStatus);
         Assert.Equal("Low", detail.JobInitialUrgency);
+        Assert.Equal(Now, detail.JobCreatedAt);
     }
 
     [Fact]
@@ -158,7 +159,6 @@ public class DecisionDetailServiceTests : IAsyncLifetime
     [Fact]
     public async Task Coordinates_AreCarriedForTheMap()
     {
-        // İş (32.8597 boylam, 39.9334 enlem); ekipler (30.5206 boylam, 39.7767 enlem) konumunda kuruluyor.
         var (jobId, _) = await SaveJobAsync();
         var candidate = await SaveTeamAsync("Candidate");
         var eliminated = await SaveTeamAsync("Eliminated");

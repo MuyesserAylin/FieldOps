@@ -24,10 +24,6 @@ public sealed record DecisionEliminatedRow(
     double Latitude,
     double Longitude);
 
-// Bir atama kararının sayfada gösterilecek tüm hâli. Sadece okunur veridir.
-// DecisionUrgency: karar anında kullanılan GÜNCEL aciliyet (bekleme yüzünden işin başlangıç aciliyetinden yüksek olabilir).
-// JobLatitude/JobLongitude: işin konumu (harita için).
-// Candidates: sıra 1 = önerilen ekip, en iyiden en kötüye sıralı. Eliminated: eleme kural sırasına, sonra yakından uzağa.
 public sealed record DecisionDetail(
     long DecisionId,
     DateTimeOffset DecidedAt,
@@ -38,6 +34,7 @@ public sealed record DecisionDetail(
     string FaultType,
     string JobStatus,
     string JobInitialUrgency,
+    DateTimeOffset JobCreatedAt,
     double JobLatitude,
     double JobLongitude,
     IReadOnlyList<DecisionCandidateRow> Candidates,
