@@ -1,0 +1,249 @@
+@page
+@using System.Globalization
+@using FieldOps.Api.Assignment
+@using FieldOps.Api.Reports
+@model RecommendationModel
+@{
+    ViewData["Title"] = "Ekip önerisi";
+    var inv = CultureInfo.InvariantCulture;
+    var detail = Model.Detail;
+    var top = detail.Candidates.FirstOrDefault();
+    var urgencyDiffers = detail.DecisionUrgency != detail.JobInitialUrgency;
+
+    // Not ve puanlar tek ondalıkla, Türkçe virgülle gösterilir.
+    string N1(double value) => value.ToString("F1", inv).Replace('.', ',');
+
+    // "Becerisi yok: 18 · Vardiyada değil: 3 · Çok uzak: 2" (elenenler zaten eleme kural sırasına göre geliyor)
+    var eliminatedSummary = string.Join(" · ", detail.Eliminated
+        .GroupBy(e => e.Reason)
+        .Select(g => $"{EliminationReasonLabels.Get(g.Key)}: {g.Count()}"));
+
+    // Tüm adaylarda bu iki not 100 ise puan farkı sadece mesafe ve beceriden gelir; bunu açıkça söyleriz.
+    var workloadAndResponseAreFlat = detail.Candidates.Count > 0
+        && detail.Candidates.All(c => c.WorkloadScore >= 99.999 && c.ResponseScore >= 99.999);
+}
+
+@section Head {
+    <style>
+        main {
+            max-width: 1000px;
+        }
+
+        .toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .toolbar h1 {
+            margin: 0;
+        }
+
+        .toolbar .button {
+            margin-top: 0;
+        }
+
+        .toolbar-actions {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .muted {
+            color: #57606a;
+        }
+
+        .recommend-box {
+            border: 1px solid #2e7d32;
+            background: #eef7ee;
+            border-radius: 6px;
+            padding: 0.8rem 1rem;
+            margin: 1rem 0;
+            font-size: 1.05rem;
+        }
+
+        .none-box {
+            border: 1px solid #b42318;
+            background: #fdeceb;
+            border-radius: 6px;
+            padding: 0.8rem 1rem;
+            margin: 1rem 0;
+        }
+
+        .hint {
+            border: 1px solid #ef6c00;
+            background: #fff4e5;
+            border-radius: 6px;
+            padding: 0.7rem 1rem;
+            margin: 1rem 0;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.9rem;
+        }
+
+        th,
+        td {
+            text-align: left;
+            padding: 0.45rem 0.6rem;
+            border-bottom: 1px solid #ddd;
+            vertical-align: top;
+        }
+
+        th {
+            background: #f0f2f5;
+        }
+
+        td.num,
+        th.num {
+            text-align: right;
+        }
+
+        tr.winner td {
+            background: #eef7ee;
+            font-weight: 600;
+        }
+
+        details summary {
+            cursor: pointer;
+            font-weight: 600;
+            margin: 0.5rem 0;
+        }
+    </style>
+}
+
+<div class="card">
+    <div class="toolbar">
+        <h1>Ekip önerisi</h1>
+        <div class="toolbar-actions">
+            <a class="button" href="/Operator">← Operatör paneli</a>
+            <a class="button" href="/Teams">Ekipler</a>
+        </div>
+    </div>
+    <p class="muted">Bu bir öneridir: ekibe henüz teklif gönderilmedi.</p>
+
+    <h2>İş</h2>
+    <p>
+        İş #@detail.JobId ·
+        <a href="/Track?code=@detail.TrackingCode">@detail.TrackingCode</a> ·
+        @FaultTypeLabels.For(detail.FaultType) ·
+        Durum: @StatusLabels.ForOperator(detail.JobStatus)
+    </p>
+
+    <h2>Karar</h2>
+    <p>Karar #@detail.DecisionId · @detail.DecidedAt.UtcDateTime.ToString("dd.MM.yyyy HH:mm:ss", inv) (UTC)</p>
+    <p>
+        Aciliyet: <strong>@StatusLabels.ForUrgency(detail.DecisionUrgency)</strong>
+        @if (urgencyDiffers)
+        {
+            <span class="muted">(işin başlangıç aciliyeti: @StatusLabels.ForUrgency(detail.JobInitialUrgency))</span>
+        }
+    </p>
+    <p>Ağırlık seti: @WeightSetLabels.Get(detail.WeightSet)</p>
+
+    @if (top is not null)
+    {
+        <div class="recommend-box">
+            Önerilen ekip: <strong>@top.TeamName</strong> · @N1(top.TotalScore) puan · @N1(top.DistanceKm) km
+        </div>
+    }
+    else
+    {
+        <div class="none-box">
+            <strong>Aday ekip yok:</strong> bütün ekipler elendi. İş kuyrukta bekler.
+        </div>
+    }
+
+    @if (Model.ShowDemoHint)
+    {
+        <div class="hint">
+            @Model.StaleCount ekip konumu eski olduğu için elendi. Demo için: <a href="/Teams">Ekipler</a> sayfasında
+            "Konumları yenile (demo)" düğmesine basın ve bir dakika içinde tekrar "Ekip öner" deyin.
+        </div>
+    }
+
+    @if (detail.Candidates.Count > 0)
+    {
+        <h2>Adaylar (@detail.Candidates.Count)</h2>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th class="num">Sıra</th>
+                        <th>Ekip</th>
+                        <th class="num">Mesafe</th>
+                        <th class="num">Mesafe notu</th>
+                        <th class="num">İş yükü notu</th>
+                        <th class="num">Beceri notu</th>
+                        <th class="num">Geçmiş cevap notu</th>
+                        <th class="num">Toplam puan</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var candidate in detail.Candidates)
+                    {
+                        <tr class="@(candidate.Rank == 1 ? "winner" : "")">
+                            <td class="num">@candidate.Rank</td>
+                            <td>@candidate.TeamName</td>
+                            <td class="num">@N1(candidate.DistanceKm) km</td>
+                            <td class="num">@N1(candidate.DistanceScore)</td>
+                            <td class="num">@N1(candidate.WorkloadScore)</td>
+                            <td class="num">@N1(candidate.SkillScore)</td>
+                            <td class="num">@N1(candidate.ResponseScore)</td>
+                            <td class="num">@N1(candidate.TotalScore)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="muted">Notların hepsi 0-100 arasındadır; toplam puan, ağırlık setine göre dört notun ağırlıklı
+            ortalamasıdır.</p>
+
+            @if (workloadAndResponseAreFlat)
+            {
+                <p class="muted">
+                    Tüm adaylarda iş yükü ve geçmiş cevap notu 100: ekiplere henüz iş atanmadığı ve teklif geçmişi olmadığı için
+                    puan farkı mesafe ve beceriden gelir.
+                </p>
+            }
+        }
+
+        @if (detail.Eliminated.Count > 0)
+        {
+            <h2>Elenen ekipler (@detail.Eliminated.Count)</h2>
+            <p class="muted">@eliminatedSummary</p>
+
+            <details open="@(top is null)">
+                <summary>Tüm elenen ekipleri göster</summary>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Ekip</th>
+                                <th>Neden</th>
+                                <th class="num">Mesafe</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var eliminated in detail.Eliminated)
+                            {
+                                <tr>
+                                    <td>@eliminated.TeamName</td>
+                                    <td>@EliminationReasonLabels.Get(eliminated.Reason)</td>
+                                    <td class="num">@N1(eliminated.DistanceKm) km</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+            <p class="muted">Her ekip, eleme kurallarının sırasıyla bakıldığında ilk takıldığı kuralla elenir.</p>
+        }
+    </div>

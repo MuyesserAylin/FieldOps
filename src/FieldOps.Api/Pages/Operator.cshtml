@@ -38,6 +38,20 @@
             align-items: center;
             gap: 1rem;
         }
+
+        .row-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+        }
+
+        .row-actions form {
+            margin: 0;
+        }
+
+        .row-actions button {
+            margin-top: 0;
+        }
     </style>
 }
 
@@ -115,15 +129,25 @@
                             <td>@job.Latitude.ToString("F5", inv), @job.Longitude.ToString("F5", inv)</td>
                             <td>@job.CreatedAt.ToString("dd.MM.yyyy HH:mm", inv)</td>
                             <td>
-                                @if (job.Status is not ("Completed" or "Cancelled"))
-                                {
-                                    <form method="post" asp-page-handler="Cancel"
-                                          onsubmit="return confirm('Bu işi iptal etmek istiyor musunuz?');">
-                                        <input type="hidden" name="id" value="@job.Id" />
-                                        <input type="hidden" name="status" value="@Model.SelectedStatus" />
-                                        <button type="submit" class="danger">İptal et</button>
-                                    </form>
-                                }
+                                <div class="row-actions">
+                                    @if (job.Status == "Queued")
+                                    {
+                                        <form method="post" asp-page-handler="Recommend">
+                                            <input type="hidden" name="id" value="@job.Id" />
+                                            <input type="hidden" name="status" value="@Model.SelectedStatus" />
+                                            <button type="submit">Ekip öner</button>
+                                        </form>
+                                    }
+                                    @if (job.Status is not ("Completed" or "Cancelled"))
+                                    {
+                                        <form method="post" asp-page-handler="Cancel"
+                                              onsubmit="return confirm('Bu işi iptal etmek istiyor musunuz?');">
+                                            <input type="hidden" name="id" value="@job.Id" />
+                                            <input type="hidden" name="status" value="@Model.SelectedStatus" />
+                                            <button type="submit" class="danger">İptal et</button>
+                                        </form>
+                                    }
+                                </div>
                             </td>
                         </tr>
                     }

@@ -1,3 +1,4 @@
+using FieldOps.Api.Assignment;
 using FieldOps.Api.Domain;
 using FieldOps.Api.Jobs;
 using FieldOps.Api.Reports;
@@ -16,11 +17,16 @@ public class OperatorModel : PageModel
 {
     private readonly OperatorJobService _jobs;
     private readonly JobStatusService _statusService;
+    private readonly TeamRecommendationService _recommendation;
 
-    public OperatorModel(OperatorJobService jobs, JobStatusService statusService)
+    public OperatorModel(
+        OperatorJobService jobs,
+        JobStatusService statusService,
+        TeamRecommendationService recommendation)
     {
         _jobs = jobs;
         _statusService = statusService;
+        _recommendation = recommendation;
     }
 
     public string UserName => User.Identity?.Name ?? string.Empty;
@@ -64,6 +70,30 @@ public class OperatorModel : PageModel
                 break;
             case JobStatusChangeOutcome.ConcurrencyConflict:
                 ErrorMessage = "İş başka biri tarafından değiştirildi. Listeyi yenileyip tekrar deneyin.";
+                break;
+        }
+
+        return RedirectToPage(new { status });
+    }
+
+    // "Ekip öner": servis eleme ve puanlamayı çalıştırıp karar günlüğüne yazar (ekibe teklif GİTMEZ),
+    // sonra karar sayfasına yönlendirir. Aday olmasa da karar yazılır; sayfada elenenler ve nedenleri görünür.
+    // Yönlendirme sayesinde sonuç sayfasını yenilemek tekrar karar yazmaz.
+    public async Task<IActionResult> OnPostRecommendAsync(
+        long id, string? status, CancellationToken cancellationToken)
+    {
+        var result = await _recommendation.RecommendAsync(id, cancellationToken);
+
+        switch (result.Outcome)
+        {
+            case RecommendationOutcome.Recommended:
+            case RecommendationOutcome.NoCandidates:
+                return RedirectToPage("/Recommendation", new { decisionId = result.DecisionId });
+            case RecommendationOutcome.JobNotFound:
+                ErrorMessage = "İş bulunamadı.";
+                break;
+            case RecommendationOutcome.JobNotQueued:
+                ErrorMessage = $"İş #{id} kuyrukta olmadığı için ekip önerilemez.";
                 break;
         }
 
