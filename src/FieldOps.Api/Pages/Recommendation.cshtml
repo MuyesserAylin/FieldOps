@@ -323,13 +323,24 @@
                         if (!mapDiv || typeof L === "undefined") { return; }
 
                         var data = JSON.parse(mapDiv.dataset.map);
+                        var job = L.latLng(data.job.lat, data.job.lon);
 
-                        var map = L.map("map");
+                        // Harita hizmet alanına kilitlenir (Ekipler sayfasındaki gibi): çok uzaklaşılamaz.
+                        var area = L.latLngBounds(
+                            [data.area.minLat, data.area.minLon],
+                            [data.area.maxLat, data.area.maxLon]);
+
+                        var map = L.map("map", { maxBounds: area.pad(0.1), minZoom: 11 });
+
+                        // Önce bir görünüm verilir: sonradan bir hata olsa bile harita boş kalmaz.
+                        map.setView(job, 13);
+
                         L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
                             maxZoom: 19,
                             attribution: "&copy; OpenStreetMap katkıda bulunanlar"
                         }).addTo(map);
 
+                        // Tüm metinler textContent ile eklenir, HTML olarak yorumlanmaz.
                         function textEl(text, bold) {
                             var el = document.createElement(bold ? "strong" : "div");
                             el.textContent = text;
@@ -345,20 +356,23 @@
                             return box;
                         }
 
-                        var points = [[data.job.lat, data.job.lon]];
-                        var bounds = L.latLngBounds(points);
+                        var bounds = L.latLngBounds([job, job]);
+                        var hasOthers = data.candidates.length > 0 || data.eliminated.length > 0;
 
+                        // Mesafe sınırı halkası (kritik işte yok). Sınırları haritadan bağımsız hesaplanır:
+                        // toBounds, kenar uzunluğunu metre olarak ister (yarıçapın iki katı).
                         if (data.limitKm) {
-                            var ring = L.circle([data.job.lat, data.job.lon], {
+                            L.circle(job, {
                                 radius: data.limitKm * 1000,
                                 color: "#1a5fb4",
                                 weight: 1.5,
                                 dashArray: "6 6",
                                 fill: false
                             }).addTo(map);
-                            bounds.extend(ring.getBounds());
+                            bounds.extend(job.toBounds(data.limitKm * 2000));
                         }
 
+                        // Elenenler (altta, gri)
                         data.eliminated.forEach(function (team) {
                             L.circleMarker([team.lat, team.lon], {
                                 radius: 6,
@@ -370,6 +384,7 @@
                             bounds.extend([team.lat, team.lon]);
                         });
 
+                        // Adaylar (sıra numarasıyla; sıra 1 yeşil ve büyük)
                         data.candidates.forEach(function (candidate) {
                             var winner = candidate.rank === 1;
                             var color = winner ? "#2e7d32" : "#1a5fb4";
@@ -385,7 +400,8 @@
                             bounds.extend([candidate.lat, candidate.lon]);
                         });
 
-                        L.circleMarker([data.job.lat, data.job.lon], {
+                        // İşin konumu (en üstte, kırmızı)
+                        L.circleMarker(job, {
                             radius: 9,
                             color: "#c62828",
                             weight: 3,
@@ -393,7 +409,10 @@
                             fillOpacity: 0.9
                         }).addTo(map).bindTooltip(textEl(data.job.label), { permanent: true, direction: "top" });
 
-                        map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
+                        // Gösterilecek başka bir şey varsa hepsini kapsayacak şekilde yakınlaş; yoksa işin etrafında kal.
+                        if (hasOthers || data.limitKm) {
+                            map.fitBounds(bounds, { padding: [30, 30], maxZoom: 14 });
+                        }
                     })();
                 </script>
             }

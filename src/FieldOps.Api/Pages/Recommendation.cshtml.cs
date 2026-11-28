@@ -61,6 +61,13 @@ public class RecommendationModel : PageModel
             {
                 job = new { lat = detail.JobLatitude, lon = detail.JobLongitude, label = $"İş #{detail.JobId}" },
                 limitKm = DistanceLimitKm,
+                area = new
+                {
+                    minLat = ServiceArea.MinLatitude,
+                    maxLat = ServiceArea.MaxLatitude,
+                    minLon = ServiceArea.MinLongitude,
+                    maxLon = ServiceArea.MaxLongitude
+                },
                 candidates = detail.Candidates.Select(c => new
                 {
                     rank = c.Rank,
