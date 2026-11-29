@@ -35,8 +35,6 @@ public class RecommendationModel : PageModel
 
     public double? DistanceLimitKm { get; private set; }
 
-
-    // Bekleme yükseltmesinin kuralını sayfada açıklamak için (ayardan okunur)
     public int EscalationMinutes => _settings.UrgencyEscalationMinutes;
 
     public string MapJson { get; private set; } = "{}";
