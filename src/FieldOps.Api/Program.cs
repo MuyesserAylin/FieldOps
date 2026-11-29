@@ -49,6 +49,7 @@ builder.Services.AddScoped<ScoringTeamLoader>();
 builder.Services.AddScoped<TeamSnapshotLoader>();
 builder.Services.AddScoped<TeamRecommendationService>();
 builder.Services.AddScoped<DemoLocationRefresher>();
+builder.Services.AddScoped<DecisionDetailService>();
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
