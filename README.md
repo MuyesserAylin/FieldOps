@@ -12,8 +12,6 @@
 
 ### Plandaki işler ve durumları
 
-### Plandaki işler
-
 | Planlanan iş                      | Ne yapıldı                                                                                    | Kodda nerede                      |
 | --------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------- |
 | Veri modeli ve veritabanı         | 5 tablo, PostGIS konum alanı, 3 migration, örnek veri                                         | `Domain/`, `Data/`, `Migrations/` |
@@ -62,7 +60,7 @@ PostgreSQL + PostGIS üzerinde 5 tablo vardır. İlişkiler: `fault_types.requir
 | Pothole (Yol çukuru) | RoadWork | 60 dk | Medium |
 | Street light failure (Sokak lambası arızası) | Electrical | 30 dk | Low |
 
-**`jobs` (İş):** her bildirim bir iştir. Her job içib bir skill gerekir.
+**`jobs` (İş):** her bildirim bir iştir. Her iş için bir beceri gerekir.
 
 | Alan | Açıklama |
 |---|---|
@@ -180,7 +178,7 @@ Ay 1'de **operatör yalnızca işi iptal edebilir**. Teklif, ekip durumları ve 
 
 ### Test ve otomasyon
 
-- **125 test metodu** (xUnit): durum geçişleri, takip kodu, doğrulama, giriş/JWT, kullanıcı yönetimi, operatör uçları, sayfalar.
+- **Ay 1 sonunda 125 test metodu** (güncel sayı için 2. Ay bölümüne bakın) (xUnit): durum geçişleri, takip kodu, doğrulama, giriş/JWT, kullanıcı yönetimi, operatör uçları, sayfalar.
 - **Gerçek veritabanı testleri:** Testcontainers ile PostGIS container'ı ayağa kalkar, migration'lar çalışır; konum kaydı, örnek veri ve eşzamanlılık çakışması gerçek PostgreSQL üzerinde test edilir.
 - **CI:** Her push ve pull request'te GitHub Actions projeyi derler ve testleri çalıştırır (`.github/workflows/ci.yml`).
 
@@ -206,6 +204,137 @@ Ay 1'de **operatör yalnızca işi iptal edebilir**. Teklif, ekip durumları ve 
 
 ---
 
+## 2. Ay: Yapılanlar
+
+**Ay sonu hedefi:** Bir iş için gerekçeli ekip seçimi çalışıyor.
+**Durum:** Operatör, kuyruktaki bir iş için **"Ekip öner"**e basar. Sistem uygun olmayan ekipleri eler (nedeniyle birlikte), kalanları dört ölçüte göre puanlar, sıralar ve tüm gerekçeyi karar kaydı olarak saklar. Bu ay **ekip atanmaz ve teklif gönderilmez**; atama, teklif, kabul ve ret akışı 3. Ay'dadır.
+
+### Plandaki işler ve durumları
+
+| Planlanan iş | Ne yapıldı | Kodda nerede |
+| --- | --- | --- |
+| Ekip ve vardiya verisi | Ekip, beceri (seviye 1-3) ve vardiya tabloları; ekip durum geçiş kuralları; 24 demo ekip; ekiplerin haritada ve tabloda görüldüğü operatör sayfası | `Domain/Team*.cs`, `Domain/Shift.cs`, `Teams/`, `Pages/Teams` |
+| Eleme kuralları | 7 kural, sırayla bakılır, ilk uymayan kural elenme nedenidir | `Assignment/TeamEliminator.cs` |
+| Puanlama fonksiyonu | 4 not + ağırlıklı toplam + sıralama (eşitlik kuralıyla) | `Assignment/TeamScorer.cs`, `CriterionScores.cs` |
+| Karar gerekçesi kaydı | Her öneri veritabanına yazılır: işin aciliyeti, ağırlık seti, her ekibin notları ya da elenme nedeni | `Domain/AssignmentDecision*.cs`, `Assignment/TeamRecommendationService.cs` |
+| Dinamik önceliklendirme | Kuyrukta bekleyen işin aciliyeti her 30 dakikada bir basamak yükselir (en fazla Yüksek) | `Assignment/UrgencyEscalator.cs` |
+| Ek: Operatör ekranları | Kuyruktaki işte "Ekip öner" düğmesi, öneri ve karar sayfası, ekip listesi | `Pages/Operator`, `Pages/Recommendation`, `Pages/Teams` |
+
+### Akış: Bir iş için ekip nasıl önerilir?
+
+1. Operatör panelinde `Kuyrukta` durumundaki bir işin yanındaki **Ekip öner**e basar.
+2. Sistem işi ve ekipleri veritabanından okur. İşin **güncel aciliyeti**, bekleme süresine göre hesaplanır (veritabanındaki aciliyet değişmez).
+3. **Eleme:** Her ekip için 7 kurala sırayla bakılır. İlk uymayan kural, ekibin elenme nedenidir.
+4. **Puanlama:** Elemeden geçen ekiplere dört not (Mesafe, İş yükü, Beceri, Geçmiş cevap) ve toplam puan verilir, ekipler sıralanır.
+5. **Karar kaydı:** Aday ve elenen bütün ekipler, notları ve nedenleriyle tek işlemde veritabanına yazılır.
+6. Operatör öneri sayfasında adayları, 4 notu, toplam puanı ve elenen ekiplerin nedenlerini görür. İş kuyrukta kalır.
+
+Her çağrı yeni bir karar kaydı yazar (bir iş birden çok kez değerlendirilebilir, geçmiş korunur). Aday kalmasa da karar yazılır: "kimse aday değil, şu nedenlerle" bilgisi de gerekçenin parçasıdır.
+
+### Eleme kuralları (sırayla)
+
+| # | Kural | Elenme nedeni |
+|---|---|---|
+| 1 | İşin istediği beceriye sahip mi? | `MissingSkill` |
+| 2 | Şu an vardiyada mı? | `NotOnShift` |
+| 3 | Durumu `Idle` (boşta) mı? | `NotIdle` |
+| 4 | Konum bilgisi 60 saniyeden yeni mi? | `StaleLocation` |
+| 5 | Mesafe sınırı içinde mi? (Yüksek 12 km, Orta 8 km, Düşük 4 km; Kritik'te sınır yok) | `TooFar` |
+| 6 | Bu işi daha önce reddetmemiş mi? | `RejectedThisJob` |
+| 7 | Cevapsızlık nedeniyle bekletmede değil mi? | `CoolingDown` |
+
+Mesafe sınırları şehir genişliğinin (20 km) yüzdesidir (%60, %40, %20). 6. ve 7. kuralın verisi (ret kaydı, bekletme) 3. Ay'da teklif akışıyla dolacak; kurallar hazır ve birim testleriyle doğrulanmıştır.
+
+### Puanlama
+
+**Toplam puan = (w1·Mesafe + w2·İşYükü + w3·Beceri + w4·GeçmişCevap) / 100.** Her not 0-100 arasındadır.
+
+| Not | Hesap |
+| --- | --- |
+| Mesafe | `100 × max(0, 1 − d / D)`. d: ekibin işe uzaklığı (PostGIS, km). D: Yüksek/Orta/Düşük'te o seviyenin mesafe sınırı; Kritik'te şehrin köşegeni (25 km) |
+| İş yükü | `100 × max(0, 1 − T / K)`. T: ekibin bu vardiyada üstlendiği işlerin tahmini süresi (dk). K: vardiya süresinin %75'i |
+| Beceri | `100 × seviye / 3` (Uzman 100, Orta 66,7, Temel 33,3) |
+| Geçmiş cevap | Son 10 tekliften kabul oranı; 5'ten az teklif almış ekibe 100 |
+
+İki ağırlık seti vardır, işin aciliyetine göre seçilir:
+
+| Set | Mesafe | İş yükü | Beceri | Geçmiş cevap |
+| --- | --- | --- | --- | --- |
+| Acil (Kritik, Yüksek) | 60 | 5 | 10 | 25 |
+| Normal (Orta, Düşük) | 35 | 40 | 15 | 10 |
+
+Eşitlikte sırayla daha yakın olan, daha az çalışmış olan, küçük numaralı ekip öne geçer. Rastgelelik yoktur: aynı girdi aynı sonucu verir. Ağırlıklar, mesafe yüzdeleri ve süreler `appsettings.json` içindeki `Assignment` bölümündedir; başlangıç değerleridir ve 5. Ay'da deneylerle ayarlanacaktır.
+
+### Dinamik önceliklendirme
+
+Kuyrukta bekleyen işin aciliyeti her 30 dakikada bir basamak yükselir, en fazla **Yüksek**'e çıkar. Kritik yalnızca arıza türünden gelir; beklemiş bir sokak lambası gaz kaçağıyla aynı seviyeye çıkmaz. Böylece düşük öncelikli iş yoğun günde sonsuza kadar beklemez. Güncel aciliyet her zaman **başlangıç aciliyetinden** hesaplanır (`jobs.initial_urgency`), bu yüzden aynı girdi aynı sonucu verir.
+
+### Veri modeli (1. Ay'a eklenenler)
+
+Eleme ve puanlamada kullanılan ekip tabloları: `teams` (konum `geography(point,4326)`, durum, konum zamanı, bekletme bitişi), `team_skills` (ekip + beceri + seviye 1-3), `shifts` (ekip + başlangıç/bitiş; her gün için ayrı satır).
+
+Karar kaydı iki tablodadır:
+- `assignment_decisions`: hangi iş, hangi aciliyetle, hangi ağırlık setiyle, ne zaman.
+- `assignment_decision_candidates`: karardaki her ekip için bir satır. Ya elenme nedeni (`elimination_reason`) ya da dört not, toplam puan ve sıra (`rank`) doludur. Sıra 1 olan ekip seçilen ekiptir.
+
+`jobs` tablosuna `assigned_team_id` ve `assigned_at` alanları eklendi (3. Ay'da dolacak; iş yükü hesabı bunları okur).
+
+**Önemli tasarım kararları**
+- **Eleme ve puanlama saf fonksiyonlardır:** veritabanına, saate ve rastgeleliğe bakmazlar; "şimdi" ve ayarlar dışarıdan verilir. Test etmesi ve deneylerde tekrarlaması kolaydır.
+- **Karar gerekçesi silinmez:** her öneri yeni kayıttır; kayıtta "bu ekip neden seçildi, diğerleri neden elendi" sorusunun cevabı vardır.
+- **Tek ekip tek satır:** bir kararda aynı ekip iki kez bulunamaz (benzersiz indeks); bir satır ya elenmiştir ya adaydır (CHECK kısıtı).
+- **Ayarlar kodda değil `appsettings.json`'da**, başlangıç değerleri olarak.
+
+### Demo ekipleri
+
+Geliştirme ortamında (`Seed:DemoTeams: true`) uygulama ilk açılışta **24 ekip** oluşturur: her arıza türü için 6 ekip (Gas, Plumbing, Electrical, RoadWork), 3'ü gündüz (08:00-20:00), 3'ü gece (20:00-08:00) vardiyasında; farklı beceri seviyeleri, şehre dağılmış konumlar, 4 ekipte ikinci beceri, 1 ekip `Offline`. Vardiyalar ilk açılıştan itibaren 45 günlüktür. Veriler sentetiktir.
+
+Ekip konumu 60 saniyeden eskiyse ekip elenir. Gerçek konum gönderimi 3. Ay'da gelecek; o zamana kadar **Ekipler** sayfasındaki geçici **"Konumları yenile (demo)"** düğmesi (yalnızca demo modunda görünür) konum zamanını günceller.
+
+### Ekranlar
+
+**Sayfalar:** `/Teams` ekipler (harita, durum, vardiya, konum yaşı) · `/Operator` operatör paneli (artık "Ekip öner" düğmesiyle) · `/Recommendation` öneri ve karar sayfası (iş, aciliyet, adaylar, elenenler, harita)
+
+### Sınırlılıklar (bilinçli)
+
+- Bu ay **atama yoktur**; öneri üretilir, ekip atanmaz. Teklif, kabul, ret, zaman aşımı ve çift atama koruması 3. Ay'dadır.
+- **İş yükü** ve **geçmiş cevap** notlarının hesabı hazır ve testlidir; ancak işlere ekip atanmadığı ve teklif kaydı olmadığı için canlı demoda herkes için aynı değeri (100) alır. Gerçek değerler 3. Ay'da oluşacak, etkileri 4-5. Ay'daki simülasyon deneyleriyle ölçülecek.
+- **Mesafe kuşuçuşudur;** yol ağı, trafik ve engeller yoktur.
+- **Veri sentetiktir;** hizmet alanı gerçek şehir sınırı değil varsayılan bir dikdörtgendir (Eskişehir çevresi).
+- Ağırlıklar ve sınırlar **başlangıç değerleridir**, deneyle ayarlanacaktır.
+
+### Test ve otomasyon
+
+- **690 test** (xUnit; 2. Ay'da eklenenler dahil): durum geçişleri, eleme kuralları, puanlama formülleri, eşitlik kuralı, aciliyet yükselmesi, karar kaydı, öneri servisi, operatör sayfaları.
+- **Gerçek veritabanı testleri:** Testcontainers ile PostGIS ayağa kalkar; 24 demo ekiple uçtan uca senaryolar çalışır (ör. sokak lambası merkezde tek aday; gaz kaçağında sınır yok; aday olmayan saat; ekip durumunun değişmediği; elle hesaplanmış iş yükü notu 44,44).
+- Saat, testlerde sahte saatle (`FakeClock`) verilir; sonuçlar tekrarlanabilirdir.
+- **CI:** Her push ve pull request'te GitHub Actions derler ve testleri çalıştırır.
+
+### Ekran görüntüleri
+
+**1. Ekipler sayfası: 24 ekip haritada ve tabloda**
+![Ekipler](docs/ay2/01-ekipler.png)
+
+**2. Konum yaşı ve "Eski" uyarısı, demo yenileme düğmesi**
+![Konum yaşı](docs/ay2/02-konum-yasi.png)
+
+**3. Operatör panelinde kuyruktaki işte "Ekip öner" düğmesi**
+![Ekip öner](docs/ay2/03-ekip-oner-dugmesi.png)
+
+**4. Öneri sayfası: adaylar, dört not, toplam puan, sıra**
+![Adaylar](docs/ay2/04-oneri-adaylar.png)
+
+**5. Elenen ekipler ve nedenleri**
+![Elenenler](docs/ay2/05-elenenler.png)
+
+**6. Bekleyen işin aciliyetinin yükselmesi ve açıklaması**
+![Aciliyet yükselmesi](docs/ay2/06-aciliyet-yukselmesi.png)
+
+**7. Kritik iş (gaz kaçağı): mesafe sınırı yok, daha çok aday**
+![Kritik iş](docs/ay2/07-kritik-is.png)
+
+---
+
 ## Kurulum ve Çalıştırma
 
 Gereksinimler: .NET 10 SDK, Docker.
@@ -224,6 +353,8 @@ dotnet tool restore && dotnet ef database update   # tabloları oluşturur
 dotnet run                                         # http://localhost:5197
 ```
 
+Geliştirme ortamında (`appsettings.Development.json` içinde `Seed:DemoTeams: true`) uygulama ilk açılışta 24 demo ekibi oluşturur; bu ayar kapalıysa ekip oluşturulmaz.
+
 Testler (Docker açık olmalı): `dotnet test`
 
 ---
@@ -233,8 +364,9 @@ Testler (Docker açık olmalı): `dotnet test`
 | Ay | Yapılacak çalışma | Ay sonunda beklenen çıktı |
 |---|---|---|
 | 1 | Veri modeli ve veritabanı; arıza bildirimi, iş kaydı ve durum yönetimi; temel rol bazlı giriş; vatandaş bildirim ve takip ekranı | Bildirim oluşturulup iş olarak izlenebiliyor  |
-| 2 | Ekip ve vardiya verisi; eleme kuralları; puanlama fonksiyonu ve karar gerekçesi kaydı; dinamik önceliklendirme | Bir iş için gerekçeli ekip seçimi çalışıyor |
+| 2 | Ekip ve vardiya verisi; eleme kuralları; puanlama fonksiyonu ve karar gerekçesi kaydı; dinamik önceliklendirme | Bir iş için gerekçeli ekip seçimi çalışıyor (tamamlandı) |
 | 3 | Bekleme kuyruğu; teklif, kabul, ret, zaman aşımı ve tamamlama akışı; eşzamanlılık koruması; ekip ve operatör ekranları | Uçtan uca atama ve çift atama koruması hazır (1. öncelik tamam) |
 | 4 | Simülatör ve senaryolar; ölçüm altyapısı; en yakın ekip yöntemi; ilk deneme koşuları; eşzamanlılık testleri | Senaryolar çalışıyor, ilk karşılaştırma sonuçları var |
 | 5 | Tam deney koşuları (5 tekrar); ağırlık ayarı; performans testleri; tablo ve grafiklerin hazırlanması | Tüm deney sonuçları ve grafikler hazır |
 | 6 | Sonuçların değerlendirilmesi ve tartışma; hata düzeltme; rapor yazımı ve sunum hazırlığı. Zaman kalırsa 3. öncelikten bir özellik | Rapor, sunum ve tekrar üretilebilir deney paketi (2. öncelik tamam) |
+
