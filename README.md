@@ -330,8 +330,6 @@ Ekip konumu 60 saniyeden eskiyse ekip elenir. Gerçek konum gönderimi 3. Ay'da 
 **6. Bekleyen işin aciliyetinin yükselmesi ve açıklaması**
 ![Aciliyet yükselmesi](docs/ay2/06-aciliyet-yukselmesi.png)
 
-**7. Kritik iş (gaz kaçağı): mesafe sınırı yok, daha çok aday**
-![Kritik iş](docs/ay2/07-kritik-is.png)
 
 ---
 
